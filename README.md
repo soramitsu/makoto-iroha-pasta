@@ -108,9 +108,7 @@ python3 conformance/group/compare_groups.py --iroha /path/to/iroha \
 For full-width scalar multiplication, the test links the reference interpreter
 with its execution-step allowance raised to 500 million per operation. All
 contract and runtime checks stay enabled. The native comparison uses the
-ordinary checked executable. The 0.1 language requires a concrete function
-for each field type. `python3 tools/sync_curves.py --check` verifies that the
-Vesta source is the Pallas source with the two field types swapped.
+ordinary checked executable.
 
 The RP57 runner first checks that the generated constants exactly match the
 two pinned Rust binary tables. It then compares all three output words of raw
@@ -120,6 +118,37 @@ blocks, exact rate boundaries and interleaved updates.
 ```sh
 python3 conformance/poseidon/compare_rp57.py --iroha /path/to/iroha \
   --makoto /path/to/matching-makoto --kamotsu /path/to/kamotsu
+```
+
+## Generate Vesta from Pallas
+
+Makoto 0.1 requires concrete functions for each field type. The package derives
+`src/vesta.mkt` and `src/vesta.spec.mkt` from their Pallas counterparts by
+substituting curve and field names. The manifest pins the WebAssembly tool and
+its two inputs by SHA-256. From a fresh checkout, run:
+
+```sh
+kamotsu generate --check
+```
+
+After editing the Pallas source or spec, review the digest printed by
+`kamotsu generate --inputs-digest`, update `inputs_sha256` in `Kamotsu.toml`
+and run `kamotsu generate`. The Python reference independently checks both
+generated files with `python3 tools/sync_curves.py --check`.
+
+To reproduce `tools/vesta.wasm` from its C source, run the following from the
+package root. The pinned bytes were built with Apple Clang 21.0.0
+(`clang-2100.4.1.1`) and Rust 1.94.1's LLD 21.1.8.
+
+```sh
+build=$(mktemp -d)
+host=$(rustc -vV | sed -n 's/^host: //p')
+lld="$(rustc --print sysroot)/lib/rustlib/$host/bin/rust-lld"
+clang --target=wasm32-unknown-unknown -std=c11 -Oz -Wall -Wextra -Werror \
+  -ffreestanding -fno-builtin -nostdlib -c tools/vesta.c -o "$build/vesta.o"
+"$lld" -flavor wasm --no-entry --export=generate --export-memory --strip-all \
+  -o "$build/vesta.wasm" "$build/vesta.o"
+cmp "$build/vesta.wasm" tools/vesta.wasm
 ```
 
 ## License

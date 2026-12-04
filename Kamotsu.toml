@@ -8,3 +8,10 @@ makoto = "0.1.0"
 
 [library]
 modules = ["pasta_field", "pallas", "vesta", "rp57_constants", "pasta_poseidon"]
+
+[generator]
+tool = "tools/vesta.wasm"
+tool_sha256 = "dfb4c3fa464afc38841fd62ef0471eb714053f769fec04c2bf1342e9bd8c31aa"
+inputs = ["src/pallas.mkt", "src/pallas.spec.mkt"]
+inputs_sha256 = "3421309551127b60bc12c915d4593db88846809567dd98f62ca07854cafb50be"
+outputs = ["src/vesta.mkt", "src/vesta.spec.mkt"]
