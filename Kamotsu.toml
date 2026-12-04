@@ -1,0 +1,10 @@
+[package]
+name = "iroha_pasta"
+version = "0.1.0"
+edition = "2027"
+
+[toolchain]
+makoto = "0.1.0"
+
+[library]
+modules = ["pasta_field"]

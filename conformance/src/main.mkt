@@ -1,0 +1,198 @@
+fn wide(a: &[u8; 32], b: &[u8; 32]) -> [u8; 64] {
+    let mut bytes = [0u8; 64];
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        bytes[i] = a[i];
+        bytes[32 + i] = b[i];
+        i += 1;
+    }
+    bytes
+}
+fn first_u64(bytes: &[u8; 32]) -> u64 {
+    let mut value = 0u64;
+    let mut i: usize = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        value |= (bytes[i] as u64) << ((i * 8) as u32);
+        i += 1;
+    }
+    value
+}
+
+fn run_fp(op: u8, x: &[u8; 32], y: &[u8; 32]) -> Option<[u8; 32]> {
+    let a = pasta_field::fp_from_raw_reduced(&x);
+    let b = pasta_field::fp_from_raw_reduced(&y);
+    let decoded = if op == 0 {
+        pasta_field::fp_from_repr(&x)
+    } else if op == 1 {
+        Some(a)
+    } else if op == 2 {
+        let src = wide(&x, &y);
+        Some(pasta_field::fp_from_uniform_bytes(&src))
+    } else if op == 3 {
+        Some(pasta_field::fp_add(a, b))
+    } else if op == 4 {
+        Some(pasta_field::fp_sub(a, b))
+    } else if op == 5 {
+        Some(pasta_field::fp_mul(a, b))
+    } else if op == 6 {
+        Some(pasta_field::fp_square(a))
+    } else if op == 7 {
+        Some(pasta_field::fp_negate(a))
+    } else if op == 8 {
+        pasta_field::fp_invert(a)
+    } else if op == 9 {
+        Some(pasta_field::fp_pow_vartime(a, &y))
+    } else if op == 10 {
+        pasta_field::fp_sqrt_with_parity(a, (y[0] & 1) != 0)
+    } else if op == 11 {
+        let z: u64 = if pasta_field::fp_is_zero(a) { 1u64 } else { 0u64 };
+        let odd: u64 = if pasta_field::fp_is_odd(a) { 2u64 } else { 0u64 };
+        Some(pasta_field::fp_from_u64(z + odd))
+    } else if op == 12 {
+        Some(pasta_field::fp_root_of_unity())
+    } else if op == 13 {
+        Some(pasta_field::fp_delta())
+    } else if op == 14 {
+        let v = pasta_field::fp_to_fq(a);
+        return Some(pasta_field::fq_to_repr(v));
+    } else if op == 15 {
+        Some(pasta_field::fp_from_u64(first_u64(&x)))
+    } else if op == 16 {
+        Some(pasta_field::fp_zero())
+    } else if op == 17 {
+        Some(pasta_field::fp_one())
+    } else {
+        return None;
+    };
+    match decoded {
+        Some(v) => Some(pasta_field::fp_to_repr(v)),
+        None => None,
+    }
+}
+
+fn run_fq(op: u8, x: &[u8; 32], y: &[u8; 32]) -> Option<[u8; 32]> {
+    let a = pasta_field::fq_from_raw_reduced(&x);
+    let b = pasta_field::fq_from_raw_reduced(&y);
+    let decoded = if op == 0 {
+        pasta_field::fq_from_repr(&x)
+    } else if op == 1 {
+        Some(a)
+    } else if op == 2 {
+        let src = wide(&x, &y);
+        Some(pasta_field::fq_from_uniform_bytes(&src))
+    } else if op == 3 {
+        Some(pasta_field::fq_add(a, b))
+    } else if op == 4 {
+        Some(pasta_field::fq_sub(a, b))
+    } else if op == 5 {
+        Some(pasta_field::fq_mul(a, b))
+    } else if op == 6 {
+        Some(pasta_field::fq_square(a))
+    } else if op == 7 {
+        Some(pasta_field::fq_negate(a))
+    } else if op == 8 {
+        pasta_field::fq_invert(a)
+    } else if op == 9 {
+        Some(pasta_field::fq_pow_vartime(a, &y))
+    } else if op == 10 {
+        pasta_field::fq_sqrt_with_parity(a, (y[0] & 1) != 0)
+    } else if op == 11 {
+        let z: u64 = if pasta_field::fq_is_zero(a) { 1u64 } else { 0u64 };
+        let odd: u64 = if pasta_field::fq_is_odd(a) { 2u64 } else { 0u64 };
+        Some(pasta_field::fq_from_u64(z + odd))
+    } else if op == 12 {
+        Some(pasta_field::fq_root_of_unity())
+    } else if op == 13 {
+        Some(pasta_field::fq_delta())
+    } else if op == 14 {
+        let v = pasta_field::fq_to_fp(a);
+        return Some(pasta_field::fp_to_repr(v));
+    } else if op == 15 {
+        Some(pasta_field::fq_from_u64(first_u64(&x)))
+    } else if op == 16 {
+        Some(pasta_field::fq_zero())
+    } else if op == 17 {
+        Some(pasta_field::fq_one())
+    } else {
+        return None;
+    };
+    match decoded {
+        Some(v) => Some(pasta_field::fq_to_repr(v)),
+        None => None,
+    }
+}
+
+fn read_word(out: &mut [u8; 32]) -> bool
+    uses io
+{
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        match read_byte() {
+            Some(v) => {
+                out[i] = v;
+            },
+            None => {
+                return false;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+fn main() -> u8
+    uses io
+{
+    let mut left: usize = 10000;
+    while left > 0
+        decreases left
+    {
+        let field = match read_byte() {
+            Some(n) => n,
+            None => {
+                return 0;
+            }
+        };
+        let op = match read_byte() {
+            Some(n) => n,
+            None => {
+                return 1;
+            }
+        };
+        if field > 1 || op > 17 {
+            return 1;
+        }
+        let mut x = [0u8; 32];
+        let mut y = [0u8; 32];
+        let ok = read_word(&mut x);
+        let ok2 = read_word(&mut y);
+        if !ok || !ok2 {
+            return 1;
+        }
+        let v = if field == 0 { run_fp(op, &x, &y) } else { run_fq(op, &x, &y) };
+        match v {
+            Some(bytes) => {
+                let mut i: usize = 0;
+                while i < 32
+                    decreases 32 - i
+                {
+                    print_uint(bytes[i] as u64);
+                    print_str(",");
+                    i += 1;
+                }
+                println();
+            },
+            None => {
+                print_str("none");
+                println();
+            }
+        }
+        left -= 1;
+    }
+    1
+}

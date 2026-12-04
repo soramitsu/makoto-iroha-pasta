@@ -1,0 +1,132 @@
+// Canonical public Pasta field operations for the Iroha PLONK/IPA verifier.
+// The nominal element types prevent accidental arithmetic across the two primes.
+/// Pallas base field and Vesta scalar field, stored in reduced Montgomery form.
+#[derive(Copy)]
+pub struct Fp {
+    limbs: [u64; 8],
+}
+/// Vesta base field and Pallas scalar field, stored in reduced Montgomery form.
+#[derive(Copy)]
+pub struct Fq {
+    limbs: [u64; 8],
+}
+
+/// Return the additive identity.
+pub fn fp_zero() -> Fp;
+
+/// Return the multiplicative identity.
+pub fn fp_one() -> Fp;
+
+/// Embed an unsigned 64-bit integer.
+pub fn fp_from_u64(value: u64) -> Fp;
+
+/// Decode a canonical little-endian field element. Reject the modulus and larger integers.
+pub fn fp_from_repr(bytes: &[u8; 32]) -> Option<Fp>;
+
+/// Encode a canonical 32-byte little-endian integer.
+pub fn fp_to_repr(a: Fp) -> [u8; 32];
+
+/// Reduce a full-width 256-bit little-endian integer.
+pub fn fp_from_raw_reduced(bytes: &[u8; 32]) -> Fp;
+
+/// Reduce the complete 512-bit little-endian transcript binding.
+pub fn fp_from_uniform_bytes(bytes: &[u8; 64]) -> Fp;
+
+/// Field addition.
+pub fn fp_add(a: Fp, b: Fp) -> Fp;
+
+/// Field subtraction.
+pub fn fp_sub(a: Fp, b: Fp) -> Fp;
+
+/// Additive inverse.
+pub fn fp_negate(a: Fp) -> Fp;
+
+/// Field multiplication.
+pub fn fp_mul(a: Fp, b: Fp) -> Fp;
+
+/// Field squaring.
+pub fn fp_square(a: Fp) -> Fp;
+
+/// Test for the additive identity.
+pub fn fp_is_zero(a: Fp) -> bool;
+
+/// Return the low bit of the canonical encoding.
+pub fn fp_is_odd(a: Fp) -> bool;
+
+/// Raise a public value to a 256-bit little-endian exponent.
+pub fn fp_pow_vartime(a: Fp, exponent: &[u8; 32]) -> Fp;
+
+/// Multiplicative inverse of a nonzero public element.
+pub fn fp_invert(a: Fp) -> Option<Fp>;
+
+/// Return the square root of the specified canonical parity when it exists.
+pub fn fp_sqrt_with_parity(a: Fp, odd: bool) -> Option<Fp>;
+
+/// Primitive root of unity of order 2^32 used by the evaluation domain.
+pub fn fp_root_of_unity() -> Fp;
+
+/// Permutation argument generator, 5 raised to 2^32.
+pub fn fp_delta() -> Fp;
+
+/// Return the additive identity.
+pub fn fq_zero() -> Fq;
+
+/// Return the multiplicative identity.
+pub fn fq_one() -> Fq;
+
+/// Embed an unsigned 64-bit integer.
+pub fn fq_from_u64(value: u64) -> Fq;
+
+/// Decode a canonical little-endian field element. Reject the modulus and larger integers.
+pub fn fq_from_repr(bytes: &[u8; 32]) -> Option<Fq>;
+
+/// Encode a canonical 32-byte little-endian integer.
+pub fn fq_to_repr(a: Fq) -> [u8; 32];
+
+/// Reduce a full-width 256-bit little-endian integer.
+pub fn fq_from_raw_reduced(bytes: &[u8; 32]) -> Fq;
+
+/// Reduce the complete 512-bit little-endian transcript binding.
+pub fn fq_from_uniform_bytes(bytes: &[u8; 64]) -> Fq;
+
+/// Field addition.
+pub fn fq_add(a: Fq, b: Fq) -> Fq;
+
+/// Field subtraction.
+pub fn fq_sub(a: Fq, b: Fq) -> Fq;
+
+/// Additive inverse.
+pub fn fq_negate(a: Fq) -> Fq;
+
+/// Field multiplication.
+pub fn fq_mul(a: Fq, b: Fq) -> Fq;
+
+/// Field squaring.
+pub fn fq_square(a: Fq) -> Fq;
+
+/// Test for the additive identity.
+pub fn fq_is_zero(a: Fq) -> bool;
+
+/// Return the low bit of the canonical encoding.
+pub fn fq_is_odd(a: Fq) -> bool;
+
+/// Raise a public value to a 256-bit little-endian exponent.
+pub fn fq_pow_vartime(a: Fq, exponent: &[u8; 32]) -> Fq;
+
+/// Multiplicative inverse of a nonzero public element.
+pub fn fq_invert(a: Fq) -> Option<Fq>;
+
+/// Return the square root of the specified canonical parity when it exists.
+pub fn fq_sqrt_with_parity(a: Fq, odd: bool) -> Option<Fq>;
+
+/// Primitive root of unity of order 2^32 used by the evaluation domain.
+pub fn fq_root_of_unity() -> Fq;
+
+/// Permutation argument generator, 5 raised to 2^32.
+pub fn fq_delta() -> Fq;
+
+/// Convert the canonical source integer modulo the Fq prime.
+pub fn fp_to_fq(a: Fp) -> Fq;
+
+/// Convert the canonical source integer modulo the Fp prime.
+pub fn fq_to_fp(a: Fq) -> Fp;

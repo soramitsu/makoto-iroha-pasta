@@ -1,0 +1,696 @@
+// Arithmetic on public verifier inputs. Each limb contains 32 significant
+// bits, so a multiply-add with carry fits exactly in a checked 64-bit word.
+type Words = [u64; 8];
+const MASK: u64 = 0xffffffff;
+const BASE: u64 = 0x100000000;
+const ZERO: Words = [0u64; 8];
+const UNIT: Words = [1u64, 0, 0, 0, 0, 0, 0, 0];
+// Both Pasta moduli end in the radix-2^32 digit 1. Thus -p^-1 mod 2^32 is MASK.
+const FP_MODULUS: Words = [
+    0x00000001,
+    0x992d30ed,
+    0x094cf91b,
+    0x224698fc,
+    0x00000000,
+    0x00000000,
+    0x00000000,
+    0x40000000,
+];
+const FP_ONE: Words = [
+    0xfffffffd,
+    0x34786d38,
+    0xe41914ad,
+    0x992c350b,
+    0xffffffff,
+    0xffffffff,
+    0xffffffff,
+    0x3fffffff,
+];
+const FP_R2: Words = [
+    0x0000000f,
+    0x8c78ecb3,
+    0x8b0de0e7,
+    0xd7d30dbd,
+    0xc3c95d18,
+    0x7797a99b,
+    0x7b9cb714,
+    0x096d41af,
+];
+const FP_R3: Words = [
+    0x3a9e10f9,
+    0xf185a599,
+    0x6ac5b1d1,
+    0xf6a68f3b,
+    0x353fd42c,
+    0xdf8d1014,
+    0x2d2d9910,
+    0x2ae30922,
+];
+const FP_INV_EXP: Words = [
+    0xffffffff,
+    0x992d30ec,
+    0x094cf91b,
+    0x224698fc,
+    0x00000000,
+    0x00000000,
+    0x00000000,
+    0x40000000,
+];
+const FP_HALF_T: Words = [
+    0xcc969876,
+    0x04a67c8d,
+    0x11234c7e,
+    0x00000000,
+    0x00000000,
+    0x00000000,
+    0x20000000,
+    0x00000000,
+];
+const FP_ROOT: Words = [
+    0xbad6dbf0,
+    0xa28db849,
+    0xd3b539df,
+    0x9083cd03,
+    0x9dc8448e,
+    0xfba6b9ca,
+    0x7b89c6da,
+    0x3ec92874,
+];
+const FP_DELTA: Words = [
+    0x9d651171,
+    0x5965e9af,
+    0xb222e936,
+    0xc7c59c1b,
+    0x59b6a78c,
+    0x272acaec,
+    0x7903b751,
+    0x08eb004e,
+];
+const FQ_MODULUS: Words = [
+    0x00000001,
+    0x8c46eb21,
+    0x0994a8dd,
+    0x224698fc,
+    0x00000000,
+    0x00000000,
+    0x00000000,
+    0x40000000,
+];
+const FQ_ONE: Words = [
+    0xfffffffd,
+    0x5b2b3e9c,
+    0xe3420567,
+    0x992c350b,
+    0xffffffff,
+    0xffffffff,
+    0xffffffff,
+    0x3fffffff,
+];
+const FQ_R2: Words = [
+    0x0000000f,
+    0xfc9678ff,
+    0x891a16e3,
+    0x67bb433d,
+    0x04ccf590,
+    0x7fae2310,
+    0x7ccfdaa9,
+    0x096d41af,
+];
+const FQ_R3: Words = [
+    0x249dae4c,
+    0x008b421c,
+    0xdba41326,
+    0xe13bda50,
+    0x8e15cb63,
+    0x88fececb,
+    0x6e6792c8,
+    0x07dd97a0,
+];
+const FQ_INV_EXP: Words = [
+    0xffffffff,
+    0x8c46eb20,
+    0x0994a8dd,
+    0x224698fc,
+    0x00000000,
+    0x00000000,
+    0x00000000,
+    0x40000000,
+];
+const FQ_HALF_T: Words = [
+    0xc6237590,
+    0x04ca546e,
+    0x11234c7e,
+    0x00000000,
+    0x00000000,
+    0x00000000,
+    0x20000000,
+    0x00000000,
+];
+const FQ_ROOT: Words = [
+    0x8c9942de,
+    0x21807742,
+    0x21b60494,
+    0xcc495789,
+    0xb2efbee2,
+    0xac2e5d27,
+    0x7f2db056,
+    0x0b79fa89,
+];
+const FQ_DELTA: Words = [
+    0x7ef3ee87,
+    0xfea35ff4,
+    0x717fd9c6,
+    0xc982cbdd,
+    0x50b8ab59,
+    0x0d25c7ce,
+    0xc7ac17c1,
+    0x17bffd4c,
+];
+
+fn ge(a: Words, b: Words) -> bool {
+    let mut i: usize = 8;
+    while i > 0
+        decreases i
+    {
+        i -= 1;
+        if a[i] != b[i] {
+            return a[i] > b[i];
+        }
+    }
+    true
+}
+
+fn diff(a: Words, b: Words) -> Words {
+    let mut out = ZERO;
+    let mut borrow = 0u64;
+    let mut i: usize = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        let v = BASE + a[i] - b[i] - borrow;
+        out[i] = v & MASK;
+        borrow = 1 - (v >> 32);
+        i += 1;
+    }
+    out
+}
+
+fn plus(a: Words, b: Words, modulus: Words) -> Words {
+    let mut out = ZERO;
+    let mut carry = 0u64;
+    let mut i: usize = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        let v = a[i] + b[i] + carry;
+        out[i] = v & MASK;
+        carry = v >> 32;
+        i += 1;
+    }
+    if carry != 0 || ge(out, modulus) { diff(out, modulus) } else { out }
+}
+
+fn neg(a: Words, modulus: Words) -> Words {
+    if a == ZERO { ZERO } else { diff(modulus, a) }
+}
+fn sub(a: Words, b: Words, modulus: Words) -> Words {
+    if ge(a, b) { diff(a, b) } else { diff(modulus, diff(b, a)) }
+}
+
+// Schoolbook multiplication and Montgomery reduction in base 2^32.
+// Each multiply-add fits in a u64: (B-1)^2 + 2(B-1) = B^2-1.
+fn montgomery(a: Words, b: Words, modulus: Words) -> Words {
+    let mut t = [0u64; 17];
+    let mut i: usize = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        let mut carry = 0u64;
+        let mut j: usize = 0;
+        while j < 8
+            decreases 8 - j
+        {
+            let v = a[i] * b[j] + t[i + j] + carry;
+            t[i + j] = v & MASK;
+            carry = v >> 32;
+            j += 1;
+        }
+        t[i + 8] = carry;
+        i += 1;
+    }
+    i = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        let q = (t[i] * MASK) & MASK;
+        let mut carry = 0u64;
+        let mut j: usize = 0;
+        while j < 8
+            decreases 8 - j
+        {
+            let v = q * modulus[j] + t[i + j] + carry;
+            t[i + j] = v & MASK;
+            carry = v >> 32;
+            j += 1;
+        }
+        let mut k = i + 8;
+        while carry != 0 && k < 17
+            decreases 17 - k
+        {
+            let v = t[k] + carry;
+            t[k] = v & MASK;
+            carry = v >> 32;
+            k += 1;
+        }
+        i += 1;
+    }
+    let mut out = ZERO;
+    i = 0;
+    while i < 8
+        decreases 8 - i
+    {
+        out[i] = t[8 + i];
+        i += 1;
+    }
+    if t[16] != 0 || ge(out, modulus) { diff(out, modulus) } else { out }
+}
+
+fn unpack(repr: &[u8], offset: usize) -> Words {
+    let mut words = ZERO;
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        words[i / 4] |= (repr[offset + i] as u64) << (((i % 4) * 8) as u32);
+        i += 1;
+    }
+    words
+}
+fn pack(mont: Words, modulus: Words) -> [u8; 32] {
+    let words = montgomery(mont, UNIT, modulus);
+    let mut repr = [0u8; 32];
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        repr[i] = ((words[i / 4] >> (((i % 4) * 8) as u32)) & 255) as u8;
+        i += 1;
+    }
+    repr
+}
+fn from_word(value: u64, r2: Words, modulus: Words) -> Words {
+    let words = [value & MASK, value >> 32, 0, 0, 0, 0, 0, 0];
+    montgomery(words, r2, modulus)
+}
+fn power(x: Words, exponent: Words, one: Words, modulus: Words) -> Words {
+    let mut acc = one;
+    let mut started = false;
+    let mut bit: usize = 256;
+    while bit > 0
+        decreases bit
+    {
+        bit -= 1;
+        let set = ((exponent[bit / 32] >> ((bit % 32) as u32)) & 1) != 0;
+        if started {
+            acc = montgomery(acc, acc, modulus);
+            if set {
+                acc = montgomery(acc, x, modulus);
+            }
+        } else if set {
+            acc = x;
+            started = true;
+        }
+    }
+    acc
+}
+// Public-input Tonelli-Shanks. For both fields p-1=t*2^32 with odd t,
+// and root = 5^t is a generator of that 2-power subgroup.
+fn signed_sqrt(
+    x: Words,
+    odd: bool,
+    one: Words,
+    modulus: Words,
+    half_t: Words,
+    root: Words,
+) -> Option<Words> {
+    if x == ZERO {
+        return if odd { None } else { Some(ZERO) };
+    }
+    let w = power(x, half_t, one, modulus);
+    let mut y = montgomery(x, w, modulus);
+    let mut residue = montgomery(y, w, modulus);
+    let mut c = root;
+    let mut order: usize = 32;
+    while residue != one && order > 0
+        decreases order
+    {
+        let mut t = residue;
+        let mut i: usize = 0;
+        while i < order && t != one
+            decreases order - i
+        {
+            t = montgomery(t, t, modulus);
+            i += 1;
+        }
+        if i == order {
+            return None;
+        }
+        let mut j = order - i - 1;
+        let mut b = c;
+        while j > 0
+            decreases j
+        {
+            b = montgomery(b, b, modulus);
+            j -= 1;
+        }
+        y = montgomery(y, b, modulus);
+        c = montgomery(b, b, modulus);
+        residue = montgomery(residue, c, modulus);
+        order = i;
+    }
+    if residue != one {
+        return None;
+    }
+    let canonical = montgomery(y, UNIT, modulus);
+    if ((canonical[0] & 1) != 0) != odd { Some(neg(y, modulus)) } else { Some(y) }
+}
+
+pub fn fp_zero() -> Fp {
+    Fp { limbs: ZERO }
+}
+
+pub fn fp_one() -> Fp {
+    Fp { limbs: FP_ONE }
+}
+
+pub fn fp_from_u64(value: u64) -> Fp {
+    Fp { limbs: from_word(value, FP_R2, FP_MODULUS) }
+}
+
+pub fn fp_from_repr(bytes: &[u8; 32]) -> Option<Fp> {
+    let w = unpack(&bytes, 0);
+    if ge(w, FP_MODULUS) { None } else { Some(Fp { limbs: montgomery(w, FP_R2, FP_MODULUS) }) }
+}
+
+pub fn fp_to_repr(a: Fp) -> [u8; 32] {
+    pack(a.limbs, FP_MODULUS)
+}
+
+pub fn fp_from_raw_reduced(bytes: &[u8; 32]) -> Fp {
+    Fp { limbs: montgomery(unpack(&bytes, 0), FP_R2, FP_MODULUS) }
+}
+
+pub fn fp_from_uniform_bytes(bytes: &[u8; 64]) -> Fp {
+    let lo = montgomery(unpack(&bytes, 0), FP_R2, FP_MODULUS);
+    let hi = montgomery(unpack(&bytes, 32), FP_R3, FP_MODULUS);
+    Fp { limbs: plus(lo, hi, FP_MODULUS) }
+}
+
+pub fn fp_add(a: Fp, b: Fp) -> Fp {
+    Fp { limbs: plus(a.limbs, b.limbs, FP_MODULUS) }
+}
+
+pub fn fp_sub(a: Fp, b: Fp) -> Fp {
+    Fp { limbs: sub(a.limbs, b.limbs, FP_MODULUS) }
+}
+
+pub fn fp_negate(a: Fp) -> Fp {
+    Fp { limbs: neg(a.limbs, FP_MODULUS) }
+}
+
+pub fn fp_mul(a: Fp, b: Fp) -> Fp {
+    Fp { limbs: montgomery(a.limbs, b.limbs, FP_MODULUS) }
+}
+
+pub fn fp_square(a: Fp) -> Fp {
+    Fp { limbs: montgomery(a.limbs, a.limbs, FP_MODULUS) }
+}
+
+pub fn fp_is_zero(a: Fp) -> bool {
+    a.limbs == ZERO
+}
+
+pub fn fp_is_odd(a: Fp) -> bool {
+    let w = montgomery(a.limbs, UNIT, FP_MODULUS);
+    (w[0] & 1) != 0
+}
+
+pub fn fp_pow_vartime(a: Fp, exponent: &[u8; 32]) -> Fp {
+    Fp { limbs: power(a.limbs, unpack(&exponent, 0), FP_ONE, FP_MODULUS) }
+}
+
+pub fn fp_invert(a: Fp) -> Option<Fp> {
+    if a.limbs == ZERO {
+        None
+    } else {
+        Some(Fp { limbs: power(a.limbs, FP_INV_EXP, FP_ONE, FP_MODULUS) })
+    }
+}
+
+pub fn fp_sqrt_with_parity(a: Fp, odd: bool) -> Option<Fp> {
+    let y = signed_sqrt(a.limbs, odd, FP_ONE, FP_MODULUS, FP_HALF_T, FP_ROOT);
+    match y {
+        Some(w) => Some(Fp { limbs: w }),
+        None => None,
+    }
+}
+
+pub fn fp_root_of_unity() -> Fp {
+    Fp { limbs: FP_ROOT }
+}
+
+pub fn fp_delta() -> Fp {
+    Fp { limbs: FP_DELTA }
+}
+
+pub fn fq_zero() -> Fq {
+    Fq { limbs: ZERO }
+}
+
+pub fn fq_one() -> Fq {
+    Fq { limbs: FQ_ONE }
+}
+
+pub fn fq_from_u64(value: u64) -> Fq {
+    Fq { limbs: from_word(value, FQ_R2, FQ_MODULUS) }
+}
+
+pub fn fq_from_repr(bytes: &[u8; 32]) -> Option<Fq> {
+    let w = unpack(&bytes, 0);
+    if ge(w, FQ_MODULUS) { None } else { Some(Fq { limbs: montgomery(w, FQ_R2, FQ_MODULUS) }) }
+}
+
+pub fn fq_to_repr(a: Fq) -> [u8; 32] {
+    pack(a.limbs, FQ_MODULUS)
+}
+
+pub fn fq_from_raw_reduced(bytes: &[u8; 32]) -> Fq {
+    Fq { limbs: montgomery(unpack(&bytes, 0), FQ_R2, FQ_MODULUS) }
+}
+
+pub fn fq_from_uniform_bytes(bytes: &[u8; 64]) -> Fq {
+    let lo = montgomery(unpack(&bytes, 0), FQ_R2, FQ_MODULUS);
+    let hi = montgomery(unpack(&bytes, 32), FQ_R3, FQ_MODULUS);
+    Fq { limbs: plus(lo, hi, FQ_MODULUS) }
+}
+
+pub fn fq_add(a: Fq, b: Fq) -> Fq {
+    Fq { limbs: plus(a.limbs, b.limbs, FQ_MODULUS) }
+}
+
+pub fn fq_sub(a: Fq, b: Fq) -> Fq {
+    Fq { limbs: sub(a.limbs, b.limbs, FQ_MODULUS) }
+}
+
+pub fn fq_negate(a: Fq) -> Fq {
+    Fq { limbs: neg(a.limbs, FQ_MODULUS) }
+}
+
+pub fn fq_mul(a: Fq, b: Fq) -> Fq {
+    Fq { limbs: montgomery(a.limbs, b.limbs, FQ_MODULUS) }
+}
+
+pub fn fq_square(a: Fq) -> Fq {
+    Fq { limbs: montgomery(a.limbs, a.limbs, FQ_MODULUS) }
+}
+
+pub fn fq_is_zero(a: Fq) -> bool {
+    a.limbs == ZERO
+}
+
+pub fn fq_is_odd(a: Fq) -> bool {
+    let w = montgomery(a.limbs, UNIT, FQ_MODULUS);
+    (w[0] & 1) != 0
+}
+
+pub fn fq_pow_vartime(a: Fq, exponent: &[u8; 32]) -> Fq {
+    Fq { limbs: power(a.limbs, unpack(&exponent, 0), FQ_ONE, FQ_MODULUS) }
+}
+
+pub fn fq_invert(a: Fq) -> Option<Fq> {
+    if a.limbs == ZERO {
+        None
+    } else {
+        Some(Fq { limbs: power(a.limbs, FQ_INV_EXP, FQ_ONE, FQ_MODULUS) })
+    }
+}
+
+pub fn fq_sqrt_with_parity(a: Fq, odd: bool) -> Option<Fq> {
+    let y = signed_sqrt(a.limbs, odd, FQ_ONE, FQ_MODULUS, FQ_HALF_T, FQ_ROOT);
+    match y {
+        Some(w) => Some(Fq { limbs: w }),
+        None => None,
+    }
+}
+
+pub fn fq_root_of_unity() -> Fq {
+    Fq { limbs: FQ_ROOT }
+}
+
+pub fn fq_delta() -> Fq {
+    Fq { limbs: FQ_DELTA }
+}
+pub fn fp_to_fq(a: Fp) -> Fq {
+    let repr = fp_to_repr(a);
+    fq_from_raw_reduced(&repr)
+}
+pub fn fq_to_fp(a: Fq) -> Fp {
+    let repr = fq_to_repr(a);
+    fp_from_raw_reduced(&repr)
+}
+
+#[test]
+fn fp_canonical_boundary_and_unit() {
+    let modulus = [
+        1u8,
+        0u8,
+        0u8,
+        0u8,
+        237u8,
+        48u8,
+        45u8,
+        153u8,
+        27u8,
+        249u8,
+        76u8,
+        9u8,
+        252u8,
+        152u8,
+        70u8,
+        34u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        64u8,
+    ];
+    let canonical = fp_from_repr(&modulus);
+    assert canonical == None;
+    let reduced = fp_from_raw_reduced(&modulus);
+    let expected_reduced = fp_zero();
+    assert reduced == expected_reduced;
+    let minus_one = fp_negate(fp_one());
+    let sum = fp_add(minus_one, fp_one());
+    let expected_sum = fp_zero();
+    assert sum == expected_sum;
+    let product = fp_mul(minus_one, minus_one);
+    let expected_product = fp_one();
+    assert product == expected_product;
+    let zero_inverse = fp_invert(fp_zero());
+    assert zero_inverse == None;
+    let unit_inverse = fp_invert(minus_one);
+    assert unit_inverse == Some(minus_one);
+}
+#[test]
+fn fp_root_signs_and_nonresidue() {
+    let two = fp_from_u64(2);
+    let four = fp_square(two);
+    let even_root = fp_sqrt_with_parity(four, false);
+    assert even_root == Some(two);
+    let odd_root = fp_sqrt_with_parity(four, true);
+    let expected_odd_root = Some(fp_negate(two));
+    assert odd_root == expected_odd_root;
+    let zero_odd_root = fp_sqrt_with_parity(fp_zero(), true);
+    assert zero_odd_root == None;
+    let nonresidue = fp_sqrt_with_parity(fp_from_u64(5), false);
+    assert nonresidue == None;
+}
+
+#[test]
+fn fq_canonical_boundary_and_unit() {
+    let modulus = [
+        1u8,
+        0u8,
+        0u8,
+        0u8,
+        33u8,
+        235u8,
+        70u8,
+        140u8,
+        221u8,
+        168u8,
+        148u8,
+        9u8,
+        252u8,
+        152u8,
+        70u8,
+        34u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        0u8,
+        64u8,
+    ];
+    let canonical = fq_from_repr(&modulus);
+    assert canonical == None;
+    let reduced = fq_from_raw_reduced(&modulus);
+    let expected_reduced = fq_zero();
+    assert reduced == expected_reduced;
+    let minus_one = fq_negate(fq_one());
+    let sum = fq_add(minus_one, fq_one());
+    let expected_sum = fq_zero();
+    assert sum == expected_sum;
+    let product = fq_mul(minus_one, minus_one);
+    let expected_product = fq_one();
+    assert product == expected_product;
+    let zero_inverse = fq_invert(fq_zero());
+    assert zero_inverse == None;
+    let unit_inverse = fq_invert(minus_one);
+    assert unit_inverse == Some(minus_one);
+}
+#[test]
+fn fq_root_signs_and_nonresidue() {
+    let two = fq_from_u64(2);
+    let four = fq_square(two);
+    let even_root = fq_sqrt_with_parity(four, false);
+    assert even_root == Some(two);
+    let odd_root = fq_sqrt_with_parity(four, true);
+    let expected_odd_root = Some(fq_negate(two));
+    assert odd_root == expected_odd_root;
+    let zero_odd_root = fq_sqrt_with_parity(fq_zero(), true);
+    assert zero_odd_root == None;
+    let nonresidue = fq_sqrt_with_parity(fq_from_u64(5), false);
+    assert nonresidue == None;
+}
