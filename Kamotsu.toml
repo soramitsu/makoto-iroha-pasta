@@ -7,4 +7,4 @@ edition = "2027"
 makoto = "0.1.0"
 
 [library]
-modules = ["pasta_field"]
+modules = ["pasta_field", "pallas", "vesta"]

@@ -1,0 +1,271 @@
+// The Pallas module has the identical group law with the two Pasta fields swapped.
+pub fn identity() -> Point {
+    Point { x: pasta_field::fq_zero(), y: pasta_field::fq_one(), z: pasta_field::fq_zero() }
+}
+pub fn generator() -> Point {
+    Point {
+        x: pasta_field::fq_negate(pasta_field::fq_one()),
+        y: pasta_field::fq_from_u64(2),
+        z: pasta_field::fq_one(),
+    }
+}
+pub fn is_identity(p: Point) -> bool {
+    pasta_field::fq_is_zero(p.z)
+}
+pub fn equal(a: Point, b: Point) -> bool {
+    if is_identity(a) {
+        return is_identity(b);
+    }
+    if is_identity(b) {
+        return false;
+    }
+    pasta_field::fq_mul(a.x, b.z) == pasta_field::fq_mul(b.x, a.z)
+        && pasta_field::fq_mul(a.y, b.z) == pasta_field::fq_mul(b.y, a.z)
+}
+fn rhs(x: Fq) -> Fq {
+    pasta_field::fq_add(
+        pasta_field::fq_mul(pasta_field::fq_square(x), x),
+        pasta_field::fq_from_u64(5),
+    )
+}
+pub fn from_xy(x: Fq, y: Fq) -> Option<Point> {
+    if pasta_field::fq_is_zero(x) && pasta_field::fq_is_zero(y) {
+        return Some(identity());
+    }
+    if pasta_field::fq_square(y) != rhs(x) {
+        return None;
+    }
+    Some(Point { x: x, y: y, z: pasta_field::fq_one() })
+}
+pub fn coordinates(p: Point) -> Option<Coordinates> {
+    match pasta_field::fq_invert(p.z) {
+        Some(inverse) => Some(Coordinates {
+            x: pasta_field::fq_mul(p.x, inverse),
+            y: pasta_field::fq_mul(p.y, inverse),
+        }),
+        None => None,
+    }
+}
+pub fn decode(repr: &[u8; 32]) -> Option<Point> {
+    let mut x_bytes = word_at(&repr, 0);
+    if x_bytes == [0u8; 32] {
+        return Some(identity());
+    }
+    let odd = (x_bytes[31] & 128) != 0;
+    x_bytes[31] &= 127;
+    let x = match pasta_field::fq_from_repr(&x_bytes) {
+        Some(f) => f,
+        None => {
+            return None;
+        }
+    };
+    match pasta_field::fq_sqrt_with_parity(rhs(x), odd) {
+        Some(y) => Some(Point { x: x, y: y, z: pasta_field::fq_one() }),
+        None => None,
+    }
+}
+pub fn decode_commitment(repr: &[u8; 32]) -> Option<Point> {
+    if word_at(&repr, 0) == [0u8; 32] {
+        return None;
+    }
+    decode(&repr)
+}
+pub fn encode(p: Point) -> [u8; 32] {
+    match coordinates(p) {
+        Some(affine) => {
+            let mut repr = pasta_field::fq_to_repr(affine.x);
+            if pasta_field::fq_is_odd(affine.y) {
+                repr[31] |= 128;
+            }
+            repr
+        },
+        None => [0u8; 32],
+    }
+}
+pub fn negate(p: Point) -> Point {
+    Point { x: p.x, y: pasta_field::fq_negate(p.y), z: p.z }
+}
+fn twice(a: Fq) -> Fq {
+    pasta_field::fq_add(a, a)
+}
+fn thrice(a: Fq) -> Fq {
+    pasta_field::fq_add(twice(a), a)
+}
+fn times_15(a: Fq) -> Fq {
+    // 15a = 16a-a. All intermediates are canonical Montgomery field elements.
+    pasta_field::fq_sub(twice(twice(twice(twice(a)))), a)
+}
+// RCB16, algorithm 9 (a=0, b=5), in homogeneous X/Z,Y/Z coordinates.
+pub fn double(p: Point) -> Point {
+    let yy = pasta_field::fq_square(p.y);
+    let yz = pasta_field::fq_mul(p.y, p.z);
+    let eight_yy = twice(twice(twice(yy)));
+    let bzz = times_15(pasta_field::fq_square(p.z));
+    let diff = pasta_field::fq_sub(yy, thrice(bzz));
+    let x = twice(pasta_field::fq_mul(diff, pasta_field::fq_mul(p.x, p.y)));
+    let y = pasta_field::fq_add(
+        pasta_field::fq_mul(bzz, eight_yy),
+        pasta_field::fq_mul(diff, pasta_field::fq_add(yy, bzz)),
+    );
+    Point { x: x, y: y, z: pasta_field::fq_mul(yz, eight_yy) }
+}
+// RCB16, algorithm 7 (a=0, b=5). Complete for both prime-order Pasta groups.
+pub fn add(a: Point, b: Point) -> Point {
+    let xx = pasta_field::fq_mul(a.x, b.x);
+    let yy = pasta_field::fq_mul(a.y, b.y);
+    let zz = pasta_field::fq_mul(a.z, b.z);
+    let xy = pasta_field::fq_sub(
+        pasta_field::fq_mul(pasta_field::fq_add(a.x, a.y), pasta_field::fq_add(b.x, b.y)),
+        pasta_field::fq_add(xx, yy),
+    );
+    let yz = pasta_field::fq_sub(
+        pasta_field::fq_mul(pasta_field::fq_add(a.y, a.z), pasta_field::fq_add(b.y, b.z)),
+        pasta_field::fq_add(yy, zz),
+    );
+    let xz = pasta_field::fq_sub(
+        pasta_field::fq_mul(pasta_field::fq_add(a.x, a.z), pasta_field::fq_add(b.x, b.z)),
+        pasta_field::fq_add(xx, zz),
+    );
+    let bzz = times_15(zz);
+    let plus = pasta_field::fq_add(yy, bzz);
+    let minus = pasta_field::fq_sub(yy, bzz);
+    let bxz = times_15(xz);
+    let xxx = thrice(xx);
+    let x = pasta_field::fq_sub(pasta_field::fq_mul(xy, minus), pasta_field::fq_mul(yz, bxz));
+    let y = pasta_field::fq_add(pasta_field::fq_mul(minus, plus), pasta_field::fq_mul(bxz, xxx));
+    let z = pasta_field::fq_add(pasta_field::fq_mul(plus, yz), pasta_field::fq_mul(xxx, xy));
+    Point { x: x, y: y, z: z }
+}
+fn scalar_bit(bytes: &[u8; 32], bit: usize) -> bool {
+    ((bytes[bit / 8] >> ((bit % 8) as u32)) & 1) != 0
+}
+// Straus's simultaneous two-term ladder shares every point doubling. Skipping
+// leading zero bits and zero digits is appropriate for public verifier scalars.
+pub fn msm_pair(p: Point, ps: Fp, q: Point, qs: Fp) -> Point {
+    let s = pasta_field::fp_to_repr(ps);
+    let t = pasta_field::fp_to_repr(qs);
+    let sum = add(p, q);
+    let mut acc = identity();
+    let mut started = false;
+    let mut bit: usize = 255;
+    while bit > 0
+        decreases bit
+    {
+        bit -= 1;
+        let a = scalar_bit(&s, bit);
+        let b = scalar_bit(&t, bit);
+        if started {
+            acc = double(acc);
+        }
+        if a || b {
+            let term = if a && b { sum } else if a { p } else { q };
+            acc = if started { add(acc, term) } else { term };
+            started = true;
+        }
+    }
+    acc
+}
+pub fn mul(p: Point, scalar: Fp) -> Point {
+    msm_pair(p, scalar, identity(), pasta_field::fp_zero())
+}
+fn word_at(bytes: &[u8], at: usize) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        out[i] = bytes[at + i];
+        i += 1;
+    }
+    out
+}
+pub fn msm(points: &[u8], points_len: usize, scalars: &[u8], scalars_len: usize) -> Option<Point> {
+    if points_len > points.len()
+        || scalars_len > scalars.len()
+        || points_len != scalars_len
+        || points_len % 32 != 0
+        || points_len / 32 > 4294967295usize {
+        return None;
+    }
+    let mut total = identity();
+    let mut at: usize = 0;
+    while at < points_len
+        decreases points_len - at
+    {
+        let first = word_at(&points, at);
+        let first_s = word_at(&scalars, at);
+        let p = match decode(&first) {
+            Some(v) => v,
+            None => {
+                return None;
+            }
+        };
+        let s = match pasta_field::fp_from_repr(&first_s) {
+            Some(v) => v,
+            None => {
+                return None;
+            }
+        };
+        at += 32;
+        if at == points_len {
+            return Some(add(total, mul(p, s)));
+        }
+        let second = word_at(&points, at);
+        let second_s = word_at(&scalars, at);
+        let q = match decode(&second) {
+            Some(v) => v,
+            None => {
+                return None;
+            }
+        };
+        let t = match pasta_field::fp_from_repr(&second_s) {
+            Some(v) => v,
+            None => {
+                return None;
+            }
+        };
+        total = add(total, msm_pair(p, s, q, t));
+        at += 32;
+    }
+    Some(total)
+}
+#[test]
+fn generator_opposites_and_identity() {
+    let g = generator();
+    let inf = identity();
+    let positive = add(g, inf);
+    let negative = add(inf, negate(g));
+    let cancelled = add(positive, negative);
+    let doubled = double(g);
+    let twice_g = add(g, g);
+    let ok = equal(positive, g) && is_identity(cancelled) && equal(doubled, twice_g);
+    assert ok;
+}
+#[test]
+fn identity_and_disallowed_sign() {
+    let mut bytes = [0u8; 32];
+    let allowed = decode(&bytes);
+    let commitment = decode_commitment(&bytes);
+    bytes[31] = 128;
+    let wrong_sign = decode(&bytes);
+    let check = match allowed {
+        Some(p) => is_identity(p),
+        None => false,
+    };
+    assert check && commitment == None && wrong_sign == None;
+}
+
+#[test]
+fn msm_prefixes_reject_truncation_and_ignore_unused_buffer_capacity() {
+    let bytes = encode(generator());
+    let scalars = pasta_field::fp_to_repr(pasta_field::fp_one());
+    let empty = msm(&bytes, 0, &scalars, 0);
+    let bad_points = msm(&bytes, 33, &scalars, 32);
+    let bad_scalars = msm(&bytes, 32, &scalars, 33);
+    let incomplete = msm(&bytes, 31, &scalars, 31);
+    let ok = match empty {
+        Some(p) => is_identity(p),
+        None => false,
+    };
+    assert ok && bad_points == None && bad_scalars == None && incomplete == None;
+}

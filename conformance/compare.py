@@ -49,7 +49,7 @@ def wire(records):
                     for f, op, x, y in records)
 
 
-def rust_reference(checkout, work):
+def rust_reference(checkout, work, source=HERE / "reference.rs"):
     process = subprocess.run(["cargo", "build", "--locked", "-p", "iroha_pasta", "--lib",
                               "--message-format=json"], cwd=checkout, stdout=subprocess.PIPE, check=True)
     artifact = None
@@ -62,7 +62,7 @@ def rust_reference(checkout, work):
     reference = work / "reference"
     subprocess.run(["rustc", "--edition=2024", "-C", "opt-level=2", "-L",
                     "dependency=" + str(artifact.parent), "--extern", "iroha_pasta=" + str(artifact),
-                    HERE / "reference.rs", "-o", reference], cwd=checkout, check=True)
+                    source, "-o", reference], cwd=checkout, check=True)
     return reference
 
 

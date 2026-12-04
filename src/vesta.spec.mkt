@@ -1,0 +1,48 @@
+use pasta_field::Fq;
+use pasta_field::Fp;
+
+/// Vesta projective point with validated group provenance. Use equal() for group equality.
+#[derive(Copy)]
+pub struct Point {
+    x: Fq,
+    y: Fq,
+    z: Fq,
+}
+/// Finite affine coordinates of a Vesta point.
+#[derive(Copy)]
+pub struct Coordinates {
+    pub x: Fq,
+    pub y: Fq,
+}
+/// Neutral element, with the canonical all-zero compressed encoding.
+pub fn identity() -> Point;
+/// The standard generator with affine coordinates (-1,2).
+pub fn generator() -> Point;
+/// Test whether the group element is the identity.
+pub fn is_identity(p: Point) -> bool;
+/// Group equality in homogeneous coordinates.
+pub fn equal(a: Point, b: Point) -> bool;
+/// Construct a point from affine coordinates. The reserved pair (0,0) represents identity.
+pub fn from_xy(x: Fq, y: Fq) -> Option<Point>;
+/// Normalize a finite point. The identity has no affine coordinates.
+pub fn coordinates(p: Point) -> Option<Coordinates>;
+/// Canonical 32-byte group decoding, including the identity.
+pub fn decode(repr: &[u8; 32]) -> Option<Point>;
+/// Canonical nonidentity decoding required for transcript proof commitments.
+pub fn decode_commitment(repr: &[u8; 32]) -> Option<Point>;
+/// Canonical compressed encoding of the point.
+pub fn encode(p: Point) -> [u8; 32];
+/// Additive inverse under the curve group law.
+pub fn negate(p: Point) -> Point;
+/// Complete public point doubling.
+pub fn double(p: Point) -> Point;
+/// Complete public group addition.
+pub fn add(a: Point, b: Point) -> Point;
+/// Variable-time scalar multiplication for public PIPA-R verifier inputs.
+pub fn mul(p: Point, scalar: Fp) -> Point;
+/// Simultaneously multiply and add two parsed public terms with a shared doubling ladder.
+pub fn msm_pair(p: Point, ps: Fp, q: Point, qs: Fp) -> Point;
+/// Compute the sum of public scalar-point products from the indicated byte prefixes of two packed buffers of
+/// canonical 32-byte encodings. Empty input produces identity. Malformed or
+/// differently sized input fails, including a bad point paired with zero.
+pub fn msm(points: &[u8], points_len: usize, scalars: &[u8], scalars_len: usize) -> Option<Point>;

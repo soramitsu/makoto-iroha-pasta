@@ -1,0 +1,290 @@
+fn emit(data: &[u8])
+    uses io
+{
+    let mut i: usize = 0;
+    while i < data.len()
+        decreases data.len() - i
+    {
+        print_uint(data[i] as u64);
+        print_str(",");
+        i += 1;
+    }
+}
+fn emit_bool(b: bool)
+    uses io
+{
+    if b {
+        print_str("1,");
+    } else {
+        print_str("0,");
+    }
+    println();
+}
+fn word(data: &[u8]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        out[i] = data[i];
+        i += 1;
+    }
+    out
+}
+
+fn run_pallas(op: u8, a: &[u8], an: usize, b: &[u8], bn: usize) -> bool
+    uses io
+{
+    let x = word(&a);
+    let y = word(&b);
+    let output = if op == 6 {
+        pallas::msm(&a, an, &b, bn)
+    } else if op == 10 {
+        Some(pallas::generator())
+    } else if op == 11 {
+        Some(pallas::identity())
+    } else if an != 32 {
+        None
+    } else if op == 7 {
+        if bn != 32 {
+            return false;
+        }
+        let px = match pasta_field::fp_from_repr(&x) {
+            Some(v) => v,
+            None => {
+                return false;
+            }
+        };
+        let py = match pasta_field::fp_from_repr(&y) {
+            Some(v) => v,
+            None => {
+                return false;
+            }
+        };
+        pallas::from_xy(px, py)
+    } else if op == 1 {
+        pallas::decode_commitment(&x)
+    } else {
+        let p = match pallas::decode(&x) {
+            Some(v) => v,
+            None => {
+                return false;
+            }
+        };
+        if op == 0 {
+            Some(p)
+        } else if op == 2 {
+            Some(pallas::negate(p))
+        } else if op == 3 {
+            Some(pallas::double(p))
+        } else if op == 8 {
+            let coordinates = match pallas::coordinates(p) {
+                Some(v) => v,
+                None => {
+                    return false;
+                }
+            };
+            let ax = pasta_field::fp_to_repr(coordinates.x);
+            let ay = pasta_field::fp_to_repr(coordinates.y);
+            emit(&ax);
+            emit(&ay);
+            println();
+            return true;
+        } else if op == 12 {
+            emit_bool(pallas::is_identity(p));
+            return true;
+        } else if bn != 32 {
+            None
+        } else if op == 5 {
+            let s = match pasta_field::fq_from_repr(&y) {
+                Some(v) => v,
+                None => {
+                    return false;
+                }
+            };
+            Some(pallas::mul(p, s))
+        } else {
+            let q = match pallas::decode(&y) {
+                Some(v) => v,
+                None => {
+                    return false;
+                }
+            };
+            if op == 9 {
+                emit_bool(pallas::equal(p, q));
+                return true;
+            }
+            if op == 4 { Some(pallas::add(p, q)) } else { None }
+        }
+    };
+    match output {
+        Some(result_point) => {
+            let repr = pallas::encode(result_point);
+            emit(&repr);
+            println();
+            true
+        },
+        None => false,
+    }
+}
+
+fn run_vesta(op: u8, a: &[u8], an: usize, b: &[u8], bn: usize) -> bool
+    uses io
+{
+    let x = word(&a);
+    let y = word(&b);
+    let output = if op == 6 {
+        vesta::msm(&a, an, &b, bn)
+    } else if op == 10 {
+        Some(vesta::generator())
+    } else if op == 11 {
+        Some(vesta::identity())
+    } else if an != 32 {
+        None
+    } else if op == 7 {
+        if bn != 32 {
+            return false;
+        }
+        let px = match pasta_field::fq_from_repr(&x) {
+            Some(v) => v,
+            None => {
+                return false;
+            }
+        };
+        let py = match pasta_field::fq_from_repr(&y) {
+            Some(v) => v,
+            None => {
+                return false;
+            }
+        };
+        vesta::from_xy(px, py)
+    } else if op == 1 {
+        vesta::decode_commitment(&x)
+    } else {
+        let p = match vesta::decode(&x) {
+            Some(v) => v,
+            None => {
+                return false;
+            }
+        };
+        if op == 0 {
+            Some(p)
+        } else if op == 2 {
+            Some(vesta::negate(p))
+        } else if op == 3 {
+            Some(vesta::double(p))
+        } else if op == 8 {
+            let coordinates = match vesta::coordinates(p) {
+                Some(v) => v,
+                None => {
+                    return false;
+                }
+            };
+            let ax = pasta_field::fq_to_repr(coordinates.x);
+            let ay = pasta_field::fq_to_repr(coordinates.y);
+            emit(&ax);
+            emit(&ay);
+            println();
+            return true;
+        } else if op == 12 {
+            emit_bool(vesta::is_identity(p));
+            return true;
+        } else if bn != 32 {
+            None
+        } else if op == 5 {
+            let s = match pasta_field::fp_from_repr(&y) {
+                Some(v) => v,
+                None => {
+                    return false;
+                }
+            };
+            Some(vesta::mul(p, s))
+        } else {
+            let q = match vesta::decode(&y) {
+                Some(v) => v,
+                None => {
+                    return false;
+                }
+            };
+            if op == 9 {
+                emit_bool(vesta::equal(p, q));
+                return true;
+            }
+            if op == 4 { Some(vesta::add(p, q)) } else { None }
+        }
+    };
+    match output {
+        Some(result_point) => {
+            let repr = vesta::encode(result_point);
+            emit(&repr);
+            println();
+            true
+        },
+        None => false,
+    }
+}
+
+fn fill(out: &mut [u8], len: usize) -> bool
+    uses io
+{
+    if len > out.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < len
+        decreases len - i
+    {
+        match read_byte() {
+            Some(v) => {
+                out[i] = v;
+            },
+            None => {
+                return false;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+fn main() -> u8
+    uses io
+{
+    let mut remaining: usize = 20000;
+    while remaining > 0
+        decreases remaining
+    {
+        let curve = match read_byte() {
+            Some(v) => v,
+            None => {
+                return 0;
+            }
+        };
+        let mut header = [0u8; 5];
+        let ok = fill(&mut header, 5);
+        if !ok {
+            return 1;
+        }
+        let al = header[1] as usize + 256 * (header[2] as usize);
+        let bl = header[3] as usize + 256 * (header[4] as usize);
+        let mut a = [0u8; 1024];
+        let mut b = [0u8; 1024];
+        let oka = fill(&mut a, al);
+        let okb = fill(&mut b, bl);
+        if !oka || !okb {
+            return 1;
+        }
+        let printed = if curve == 0 {
+            run_pallas(header[0], &a, al, &b, bl)
+        } else if curve == 1 {
+            run_vesta(header[0], &a, al, &b, bl)
+        } else {
+            return 1;
+        };
+        if !printed {
+            print_str("none");
+            println();
+        }
+        remaining -= 1;
+    }
+    1
+}

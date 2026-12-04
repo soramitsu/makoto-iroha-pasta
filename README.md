@@ -1,4 +1,4 @@
-# Pasta fields for Makoto
+# Pasta groups and fields for Makoto
 
 `iroha_pasta` implements Iroha’s two Pasta prime fields for public verifier
 inputs. `pasta_field::Fp` is the Pallas base field and Vesta scalar field.
@@ -24,8 +24,33 @@ Multiplication uses eight base-2³² words with 64-bit multiply-adds and
 Montgomery reduction. Public-input inversion uses Fermat exponentiation.
 Tonelli–Shanks produces a square root whose sign is selected using the canonical
 low bit, as required for compressed point decoding. Execution time may depend on
-the input. This package covers field arithmetic. A PIPA-R verifier also requires
-curve arithmetic, transcript and proof-system components.
+the input. The group modules use these field operations for public verifier data.
+
+## Pallas and Vesta
+
+`pallas::Point` has base field `Fp` and scalar field `Fq`. For `vesta::Point`
+the two fields are swapped. Both groups have prime order and cofactor one.
+The finite affine points satisfy `y² = x³ + 5`. The internal storage uses
+homogeneous coordinates. Call `equal` to compare group elements across
+different projective representations.
+
+`decode` and `encode` use the 32-byte little-endian x coordinate with the
+low bit of y in bit 255. All-zero bytes encode the group identity. The generic
+group decoder admits that identity for an undecided folded-generator claim.
+`decode_commitment` enforces the nonidentity rule on transcript commitments.
+Both reject a noncanonical x and any x without a point. `from_xy` checks the
+curve equation, with the pair (0,0) reserved for identity. `coordinates`
+returns `None` for identity.
+
+`add` and `double` use complete RCB16 formulas for a = 0.
+`mul(point, scalar)` takes a public scalar from the companion Pasta field.
+`msm_pair(p, s, q, t)` returns sP + tQ with one shared doubling ladder.
+`msm(points, points_len, scalars, scalars_len)` accepts byte prefixes made
+of whole 32-byte compressed points and canonical 32-byte scalars, including
+an empty pair. It checks all encodings even on zero-weight terms, uses bounded
+scratch space, and returns the group sum. These variable-time kernels serve
+public inputs. Complete PIPA-R proof verification also requires transcript,
+opening-equation and protocol logic.
 
 ## Rust correspondence
 
@@ -52,6 +77,23 @@ exponents, both square-root signs, nonsquares and deterministic 512-bit inputs.
 To reuse an existing build of `conformance/reference.rs`, pass
 `--rust-reference /path/to/reference`. Use `--backend interpreter` on hosts
 without a native Makoto backend.
+
+The group differential uses the same production Rust crate for point decoding,
+public scalar multiplication and `msm_public`. It checks both curves, roots
+with either sign, canonical identity and scalar boundaries, mismatched MSM
+lengths, cancellation, and arbitrary finite x coordinates.
+
+```sh
+python3 conformance/group/compare_groups.py --iroha /path/to/iroha \
+  --makoto /path/to/matching-makoto --kamotsu /path/to/kamotsu
+```
+
+For full-width scalar multiplication, the test links the reference interpreter
+with its execution-step allowance raised to 500 million per operation. All
+contract and runtime checks stay enabled. The native comparison uses the
+ordinary checked executable. The 0.1 language requires a concrete function
+for each field type. `python3 tools/sync_curves.py --check` verifies that the
+Vesta source is the Pallas source with the two field types swapped.
 
 ## License
 
