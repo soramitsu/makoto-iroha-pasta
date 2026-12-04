@@ -1,0 +1,46 @@
+use pasta_field::Fp;
+use pasta_field::Fq;
+
+/// Raw three-word state of the Fp RP57 permutation.
+#[derive(Copy)]
+pub struct FpState {
+    pub x0: Fp,
+    pub x1: Fp,
+    pub x2: Fp,
+}
+/// Fp transcript sponge with two rate words and one capacity word.
+#[derive(Copy)]
+pub struct FpSponge {
+    state: FpState,
+    pending: bool,
+}
+/// Apply all 65 rounds to the three supplied state words.
+pub fn fp_permute(input: FpState) -> FpState;
+/// Start a fresh sponge with capacity 2^64 and zero rate words.
+pub fn fp_new() -> FpSponge;
+/// Absorb one field element into the persistent transcript state.
+pub fn fp_absorb(s: &mut FpSponge, value: Fp);
+/// Apply the Rust rate-two padding and return state word one.
+pub fn fp_squeeze(s: &mut FpSponge) -> Fp;
+
+/// Raw three-word state of the Fq RP57 permutation.
+#[derive(Copy)]
+pub struct FqState {
+    pub x0: Fq,
+    pub x1: Fq,
+    pub x2: Fq,
+}
+/// Fq transcript sponge with two rate words and one capacity word.
+#[derive(Copy)]
+pub struct FqSponge {
+    state: FqState,
+    pending: bool,
+}
+/// Apply all 65 rounds to the three supplied state words.
+pub fn fq_permute(input: FqState) -> FqState;
+/// Start a fresh sponge with capacity 2^64 and zero rate words.
+pub fn fq_new() -> FqSponge;
+/// Absorb one field element into the persistent transcript state.
+pub fn fq_absorb(s: &mut FqSponge, value: Fq);
+/// Apply the Rust rate-two padding and return state word one.
+pub fn fq_squeeze(s: &mut FqSponge) -> Fq;

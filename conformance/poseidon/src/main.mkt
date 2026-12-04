@@ -1,0 +1,219 @@
+fn byte_array() -> Option<[u8; 32]>
+    uses io
+{
+    let mut b = [0u8; 32];
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        b[i] = match read_byte() {
+            Some(v) => v,
+            None => {
+                return None;
+            }
+        };
+        i += 1;
+    }
+    Some(b)
+}
+fn emit(bytes: &[u8; 32])
+    uses io
+{
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        print_uint(bytes[i] as u64);
+        print_str(",");
+        i += 1;
+    }
+}
+
+fn fp_read() -> Option<pasta_field::Fp>
+    uses io
+{
+    let repr = match byte_array() {
+        Some(b) => b,
+        None => {
+            return None;
+        }
+    };
+    pasta_field::fp_from_repr(&repr)
+}
+fn fp_emit(v: pasta_field::Fp)
+    uses io
+{
+    let bytes = pasta_field::fp_to_repr(v);
+    emit(&bytes);
+}
+fn fp_run(mode: u8, count: u8) -> bool
+    uses io
+{
+    if mode == 0 && count == 3 {
+        let a = match fp_read() {
+            Some(x) => x,
+            None => {
+                return false;
+            }
+        };
+        let b = match fp_read() {
+            Some(x) => x,
+            None => {
+                return false;
+            }
+        };
+        let c = match fp_read() {
+            Some(x) => x,
+            None => {
+                return false;
+            }
+        };
+        let v = pasta_poseidon::fp_permute(pasta_poseidon::FpState { x0: a, x1: b, x2: c });
+        fp_emit(v.x0);
+        fp_emit(v.x1);
+        fp_emit(v.x2);
+    } else if mode == 1 {
+        let mut s = pasta_poseidon::fp_new();
+        let mut i = 0u8;
+        while i < count
+            decreases count - i
+        {
+            let tag = match read_byte() {
+                Some(v) => v,
+                None => {
+                    return false;
+                }
+            };
+            if tag == 0 {
+                let out = pasta_poseidon::fp_squeeze(&mut s);
+                fp_emit(out);
+            } else if tag == 1 {
+                let f = match fp_read() {
+                    Some(x) => x,
+                    None => {
+                        return false;
+                    }
+                };
+                pasta_poseidon::fp_absorb(&mut s, f);
+            } else {
+                return false;
+            }
+            i += 1;
+        }
+    } else {
+        return false;
+    }
+    println();
+    true
+}
+
+fn fq_read() -> Option<pasta_field::Fq>
+    uses io
+{
+    let repr = match byte_array() {
+        Some(b) => b,
+        None => {
+            return None;
+        }
+    };
+    pasta_field::fq_from_repr(&repr)
+}
+fn fq_emit(v: pasta_field::Fq)
+    uses io
+{
+    let bytes = pasta_field::fq_to_repr(v);
+    emit(&bytes);
+}
+fn fq_run(mode: u8, count: u8) -> bool
+    uses io
+{
+    if mode == 0 && count == 3 {
+        let a = match fq_read() {
+            Some(x) => x,
+            None => {
+                return false;
+            }
+        };
+        let b = match fq_read() {
+            Some(x) => x,
+            None => {
+                return false;
+            }
+        };
+        let c = match fq_read() {
+            Some(x) => x,
+            None => {
+                return false;
+            }
+        };
+        let v = pasta_poseidon::fq_permute(pasta_poseidon::FqState { x0: a, x1: b, x2: c });
+        fq_emit(v.x0);
+        fq_emit(v.x1);
+        fq_emit(v.x2);
+    } else if mode == 1 {
+        let mut s = pasta_poseidon::fq_new();
+        let mut i = 0u8;
+        while i < count
+            decreases count - i
+        {
+            let tag = match read_byte() {
+                Some(v) => v,
+                None => {
+                    return false;
+                }
+            };
+            if tag == 0 {
+                let out = pasta_poseidon::fq_squeeze(&mut s);
+                fq_emit(out);
+            } else if tag == 1 {
+                let f = match fq_read() {
+                    Some(x) => x,
+                    None => {
+                        return false;
+                    }
+                };
+                pasta_poseidon::fq_absorb(&mut s, f);
+            } else {
+                return false;
+            }
+            i += 1;
+        }
+    } else {
+        return false;
+    }
+    println();
+    true
+}
+fn main() -> u8
+    uses io
+{
+    let mut remaining: usize = 8192;
+    while remaining > 0
+        decreases remaining
+    {
+        let c = match read_byte() {
+            Some(v) => v,
+            None => {
+                return 0;
+            }
+        };
+        let op = match read_byte() {
+            Some(v) => v,
+            None => {
+                return 1;
+            }
+        };
+        let n = match read_byte() {
+            Some(v) => v,
+            None => {
+                return 1;
+            }
+        };
+        let ok = if c == 0 { fp_run(op, n) } else if c == 1 { fq_run(op, n) } else { false };
+        if !ok {
+            return 1;
+        }
+        remaining -= 1;
+    }
+    1
+}

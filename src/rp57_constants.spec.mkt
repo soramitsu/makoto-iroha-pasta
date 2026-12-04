@@ -1,0 +1,8 @@
+// Canonical little-endian words from the Iroha PIPA-R RP57 parameter profile.
+// Words 0–194 are the 65 round triples, followed by the row-major 3×3 MDS.
+/// Fp parameter at the supplied profile index.
+pub fn fp(index: usize) -> [u8; 32]
+    requires index < 204;
+/// Fq parameter at the supplied profile index.
+pub fn fq(index: usize) -> [u8; 32]
+    requires index < 204;

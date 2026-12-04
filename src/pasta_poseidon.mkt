@@ -1,0 +1,296 @@
+// RP57 uses four full rounds, 57 partial rounds and four full rounds.
+// A partial round applies x^5 to state word zero only.
+
+fn fp_constant(index: usize) -> Fp
+    requires index < 204
+{
+    let bytes = rp57_constants::fp(index);
+    pasta_field::fp_from_raw_reduced(&bytes)
+}
+fn fp_pow5(x: Fp) -> Fp {
+    pasta_field::fp_mul(pasta_field::fp_square(pasta_field::fp_square(x)), x)
+}
+fn fp_dot(row: FpState, s: FpState) -> Fp {
+    let a = pasta_field::fp_mul(row.x0, s.x0);
+    let b = pasta_field::fp_mul(row.x1, s.x1);
+    let c = pasta_field::fp_mul(row.x2, s.x2);
+    pasta_field::fp_add(pasta_field::fp_add(a, b), c)
+}
+pub fn fp_permute(input: FpState) -> FpState {
+    let row0 = FpState { x0: fp_constant(195), x1: fp_constant(196), x2: fp_constant(197) };
+    let row1 = FpState { x0: fp_constant(198), x1: fp_constant(199), x2: fp_constant(200) };
+    let row2 = FpState { x0: fp_constant(201), x1: fp_constant(202), x2: fp_constant(203) };
+    let mut s = input;
+    let mut round: usize = 0;
+    while round < 65
+        decreases 65 - round
+    {
+        s.x0 = fp_pow5(pasta_field::fp_add(s.x0, fp_constant(round * 3)));
+        s.x1 = pasta_field::fp_add(s.x1, fp_constant(round * 3 + 1));
+        s.x2 = pasta_field::fp_add(s.x2, fp_constant(round * 3 + 2));
+        if round < 4 || round >= 61 {
+            s.x1 = fp_pow5(s.x1);
+            s.x2 = fp_pow5(s.x2);
+        }
+        s = FpState { x0: fp_dot(row0, s), x1: fp_dot(row1, s), x2: fp_dot(row2, s) };
+        round += 1;
+    }
+    s
+}
+pub fn fp_new() -> FpSponge {
+    let mut capacity = [0u8; 32];
+    capacity[8] = 1;
+    let zero = pasta_field::fp_zero();
+    FpSponge {
+        state: FpState { x0: pasta_field::fp_from_raw_reduced(&capacity), x1: zero, x2: zero },
+        pending: false,
+    }
+}
+pub fn fp_absorb(s: &mut FpSponge, value: Fp) {
+    if s.pending {
+        s.state.x2 = pasta_field::fp_add(s.state.x2, value);
+        s.state = fp_permute(s.state);
+        s.pending = false;
+    } else {
+        s.state.x1 = pasta_field::fp_add(s.state.x1, value);
+        s.pending = true;
+    }
+}
+pub fn fp_squeeze(s: &mut FpSponge) -> Fp {
+    let one = pasta_field::fp_one();
+    if s.pending {
+        s.state.x2 = pasta_field::fp_add(s.state.x2, one);
+    } else {
+        s.state.x1 = pasta_field::fp_add(s.state.x1, one);
+    }
+    s.state = fp_permute(s.state);
+    s.pending = false;
+    s.state.x1
+}
+
+fn fq_constant(index: usize) -> Fq
+    requires index < 204
+{
+    let bytes = rp57_constants::fq(index);
+    pasta_field::fq_from_raw_reduced(&bytes)
+}
+fn fq_pow5(x: Fq) -> Fq {
+    pasta_field::fq_mul(pasta_field::fq_square(pasta_field::fq_square(x)), x)
+}
+fn fq_dot(row: FqState, s: FqState) -> Fq {
+    let a = pasta_field::fq_mul(row.x0, s.x0);
+    let b = pasta_field::fq_mul(row.x1, s.x1);
+    let c = pasta_field::fq_mul(row.x2, s.x2);
+    pasta_field::fq_add(pasta_field::fq_add(a, b), c)
+}
+pub fn fq_permute(input: FqState) -> FqState {
+    let row0 = FqState { x0: fq_constant(195), x1: fq_constant(196), x2: fq_constant(197) };
+    let row1 = FqState { x0: fq_constant(198), x1: fq_constant(199), x2: fq_constant(200) };
+    let row2 = FqState { x0: fq_constant(201), x1: fq_constant(202), x2: fq_constant(203) };
+    let mut s = input;
+    let mut round: usize = 0;
+    while round < 65
+        decreases 65 - round
+    {
+        s.x0 = fq_pow5(pasta_field::fq_add(s.x0, fq_constant(round * 3)));
+        s.x1 = pasta_field::fq_add(s.x1, fq_constant(round * 3 + 1));
+        s.x2 = pasta_field::fq_add(s.x2, fq_constant(round * 3 + 2));
+        if round < 4 || round >= 61 {
+            s.x1 = fq_pow5(s.x1);
+            s.x2 = fq_pow5(s.x2);
+        }
+        s = FqState { x0: fq_dot(row0, s), x1: fq_dot(row1, s), x2: fq_dot(row2, s) };
+        round += 1;
+    }
+    s
+}
+pub fn fq_new() -> FqSponge {
+    let mut capacity = [0u8; 32];
+    capacity[8] = 1;
+    let zero = pasta_field::fq_zero();
+    FqSponge {
+        state: FqState { x0: pasta_field::fq_from_raw_reduced(&capacity), x1: zero, x2: zero },
+        pending: false,
+    }
+}
+pub fn fq_absorb(s: &mut FqSponge, value: Fq) {
+    if s.pending {
+        s.state.x2 = pasta_field::fq_add(s.state.x2, value);
+        s.state = fq_permute(s.state);
+        s.pending = false;
+    } else {
+        s.state.x1 = pasta_field::fq_add(s.state.x1, value);
+        s.pending = true;
+    }
+}
+pub fn fq_squeeze(s: &mut FqSponge) -> Fq {
+    let one = pasta_field::fq_one();
+    if s.pending {
+        s.state.x2 = pasta_field::fq_add(s.state.x2, one);
+    } else {
+        s.state.x1 = pasta_field::fq_add(s.state.x1, one);
+    }
+    s.state = fq_permute(s.state);
+    s.pending = false;
+    s.state.x1
+}
+
+#[test]
+fn fp_rust_empty_sponge_and_zero_state() {
+    let mut s = fp_new();
+    let a = fp_squeeze(&mut s);
+    let first = pasta_field::fp_to_repr(a);
+    let empty = [
+        35u8,
+        241u8,
+        179u8,
+        32u8,
+        3u8,
+        135u8,
+        125u8,
+        54u8,
+        212u8,
+        131u8,
+        82u8,
+        157u8,
+        255u8,
+        184u8,
+        106u8,
+        100u8,
+        134u8,
+        14u8,
+        38u8,
+        76u8,
+        255u8,
+        109u8,
+        26u8,
+        197u8,
+        165u8,
+        212u8,
+        31u8,
+        86u8,
+        160u8,
+        36u8,
+        199u8,
+        55u8,
+    ];
+    assert first == empty;
+    let z = pasta_field::fp_zero();
+    let raw = fp_permute(FpState { x0: z, x1: z, x2: z });
+    let permuted = pasta_field::fp_to_repr(raw.x0);
+    let expected = [
+        121u8,
+        57u8,
+        62u8,
+        136u8,
+        206u8,
+        73u8,
+        233u8,
+        118u8,
+        242u8,
+        5u8,
+        39u8,
+        239u8,
+        20u8,
+        245u8,
+        90u8,
+        75u8,
+        7u8,
+        61u8,
+        157u8,
+        174u8,
+        15u8,
+        87u8,
+        23u8,
+        127u8,
+        171u8,
+        75u8,
+        49u8,
+        49u8,
+        161u8,
+        203u8,
+        95u8,
+        37u8,
+    ];
+    assert permuted == expected;
+}
+
+#[test]
+fn fq_rust_empty_sponge_and_zero_state() {
+    let mut s = fq_new();
+    let a = fq_squeeze(&mut s);
+    let first = pasta_field::fq_to_repr(a);
+    let empty = [
+        233u8,
+        4u8,
+        15u8,
+        213u8,
+        185u8,
+        45u8,
+        213u8,
+        73u8,
+        179u8,
+        13u8,
+        95u8,
+        28u8,
+        55u8,
+        14u8,
+        179u8,
+        230u8,
+        21u8,
+        107u8,
+        205u8,
+        245u8,
+        149u8,
+        64u8,
+        128u8,
+        156u8,
+        129u8,
+        183u8,
+        85u8,
+        150u8,
+        238u8,
+        116u8,
+        237u8,
+        4u8,
+    ];
+    assert first == empty;
+    let z = pasta_field::fq_zero();
+    let raw = fq_permute(FqState { x0: z, x1: z, x2: z });
+    let permuted = pasta_field::fq_to_repr(raw.x0);
+    let expected = [
+        23u8,
+        57u8,
+        28u8,
+        52u8,
+        206u8,
+        42u8,
+        29u8,
+        22u8,
+        85u8,
+        207u8,
+        202u8,
+        48u8,
+        143u8,
+        250u8,
+        49u8,
+        50u8,
+        113u8,
+        46u8,
+        99u8,
+        86u8,
+        108u8,
+        80u8,
+        249u8,
+        80u8,
+        177u8,
+        252u8,
+        177u8,
+        136u8,
+        49u8,
+        48u8,
+        24u8,
+        4u8,
+    ];
+    assert permuted == expected;
+}

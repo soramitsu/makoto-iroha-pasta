@@ -1,4 +1,4 @@
-# Pasta groups and fields for Makoto
+# Pasta arithmetic and RP57 for Makoto
 
 `iroha_pasta` implements Iroha’s two Pasta prime fields for public verifier
 inputs. `pasta_field::Fp` is the Pallas base field and Vesta scalar field.
@@ -52,6 +52,23 @@ scratch space, and returns the group sum. These variable-time kernels serve
 public inputs. Complete PIPA-R proof verification also requires transcript,
 opening-equation and protocol logic.
 
+## RP57 Poseidon
+
+`pasta_poseidon` exposes the Pasta base and scalar field versions of Iroha’s
+width-three, rate-two RP57 permutation. Both use four full x⁵ rounds, 57
+partial rounds and four more full rounds. Each has its own 195 round constants
+and 3×3 MDS matrix. `fp_permute(FpState)` and `fq_permute(FqState)` return
+all three state words.
+
+`fp_new()` creates an `FpSponge` with capacity 2⁶⁴ and zero rate words.
+`fp_absorb(&mut sponge, element)` absorbs a field element. Two elements fill
+a block. `fp_squeeze(&mut sponge)` adds a one at the next rate position,
+permutes and returns rate word one. A squeeze at an exact block boundary
+adds an empty padded block. Subsequent absorbs and squeezes continue with
+the retained state. Use the corresponding `fq_` operations for an `FqSponge`.
+Transcript domains, message framing and cross-field conversions belong to
+the caller.
+
 ## Rust correspondence
 
 Iroha’s native PIPA-R transcript reduces the 64-byte verifying-key binding and
@@ -94,6 +111,16 @@ contract and runtime checks stay enabled. The native comparison uses the
 ordinary checked executable. The 0.1 language requires a concrete function
 for each field type. `python3 tools/sync_curves.py --check` verifies that the
 Vesta source is the Pallas source with the two field types swapped.
+
+The RP57 runner first checks that the generated constants exactly match the
+two pinned Rust binary tables. It then compares all three output words of raw
+permutations and the complete sequence of sponge squeezes, including empty
+blocks, exact rate boundaries and interleaved updates.
+
+```sh
+python3 conformance/poseidon/compare_rp57.py --iroha /path/to/iroha \
+  --makoto /path/to/matching-makoto --kamotsu /path/to/kamotsu
+```
 
 ## License
 
